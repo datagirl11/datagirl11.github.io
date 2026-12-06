@@ -43,7 +43,7 @@ box-shadow:0 0 0 1px rgba(255,255,255,.25),0 8px 30px rgba(0,0,0,.5);background:
 #cam video{opacity:.75}
 #hdbg{position:fixed;right:14px;bottom:146px;z-index:4;display:none;padding:5px 9px;border-radius:8px;font:12px/1.4 monospace;color:#ffe7b0;background:rgba(0,0,0,.55);border:1px solid rgba(255,231,176,.35)}
 #hdbg.on{display:block}
-#cam,#cam.on{opacity:0;pointer-events:none;box-shadow:none;border:0}
+#cam,#cam.on{width:1px;height:1px;opacity:0.01;pointer-events:none;box-shadow:none;border:0;overflow:hidden}
 #hdbg,#hdbg.on{display:none}
 @media (prefers-reduced-motion:reduce){#title{transition:none}}
 @media (max-width:600px){#cam{width:112px;height:84px}}

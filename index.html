@@ -856,16 +856,20 @@ let handOn=false, landmarker=null, video=$('#video'), lmc=$('#lm'), lg=lmc.getCo
 $('#bCam').addEventListener('click',async()=>{
   const b=$('#bCam');
   if(handOn){ handOn=false; b.classList.remove('act'); $('#cam').classList.remove('on'); const s=video.srcObject; if(s) s.getTracks().forEach(t=>t.stop()); video.srcObject=null; return; }
+  b.disabled=true;
   try{
     const stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:'user'}});
     video.srcObject=stream; await video.play(); $('#cam').classList.add('on'); b.classList.add('act');
     if(!landmarker){
-      const V=await import('https://unpkg.com/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
-      const fsr=await V.FilesetResolver.forVisionTasks('https://unpkg.com/@mediapipe/tasks-vision@0.10.14/wasm');
-      landmarker=await V.HandLandmarker.createFromOptions(fsr,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:'GPU'},runningMode:'VIDEO',numHands:1});
+      const V=await import('./hand/vision_bundle.mjs');
+      const fsr=await V.FilesetResolver.forVisionTasks('./hand/wasm');
+      const opts=d=>({baseOptions:{modelAssetPath:'./hand/hand_landmarker.task',delegate:d},runningMode:'VIDEO',numHands:1});
+      try{ landmarker=await V.HandLandmarker.createFromOptions(fsr,opts('GPU')); }
+      catch(e){ console.warn('GPU delegate failed, falling back to CPU',e); landmarker=await V.HandLandmarker.createFromOptions(fsr,opts('CPU')); }
     }
     handOn=true;
-  }catch(err){ console.warn('camera / hand tracking unavailable',err); b.classList.remove('act'); $('#cam').classList.remove('on'); }
+  }catch(err){ console.warn('camera / hand tracking unavailable',err); b.classList.remove('act'); $('#cam').classList.remove('on'); try{ alert('手势初始化失败：'+(err&&err.message?err.message:err)); }catch(_){} }
+  finally{ b.disabled=false; }
 });
 const D=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 function trackHand(){

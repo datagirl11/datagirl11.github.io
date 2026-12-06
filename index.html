@@ -41,6 +41,8 @@ box-shadow:0 0 0 1px rgba(255,255,255,.25),0 8px 30px rgba(0,0,0,.5);background:
 #cam.on{display:block}
 #cam video,#cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
 #cam video{opacity:.75}
+#hdbg{position:fixed;right:14px;bottom:146px;z-index:4;display:none;padding:5px 9px;border-radius:8px;font:12px/1.4 monospace;color:#ffe7b0;background:rgba(0,0,0,.55);border:1px solid rgba(255,231,176,.35)}
+#hdbg.on{display:block}
 @media (prefers-reduced-motion:reduce){#title{transition:none}}
 @media (max-width:600px){#cam{width:112px;height:84px}}
 </style>
@@ -63,6 +65,7 @@ box-shadow:0 0 0 1px rgba(255,255,255,.25),0 8px 30px rgba(0,0,0,.5);background:
 </div>
 <input type="file" id="file" accept="image/*" multiple hidden>
 <div id="cam"><video id="video" playsinline muted></video><canvas id="lm"></canvas></div>
+<div id="hdbg">手势: 未开启</div>
 
 <script>
 {
@@ -852,10 +855,10 @@ function clearPhotos(){ focus=null; const t0=time; livePhotos().forEach(o=>o.dyi
 $('#bClear').addEventListener('click',clearPhotos);
 
 /* ================== hand gestures (MediaPipe 21 landmarks) ================== */
-let handOn=false, landmarker=null, video=$('#video'), lmc=$('#lm'), lg=lmc.getContext('2d'), lastVT=-1, gest={k:'',n:0}, pinchOn=false, palmX=null;
+let handOn=false, landmarker=null, video=$('#video'), lmc=$('#lm'), lg=lmc.getContext('2d'), lastVT=-1, gest={k:'',n:0,fired:false}, pinchOn=false, palmX=null;
 $('#bCam').addEventListener('click',async()=>{
   const b=$('#bCam');
-  if(handOn){ handOn=false; b.classList.remove('act'); $('#cam').classList.remove('on'); const s=video.srcObject; if(s) s.getTracks().forEach(t=>t.stop()); video.srcObject=null; return; }
+  if(handOn){ handOn=false; b.classList.remove('act'); $('#cam').classList.remove('on'); $('#hdbg').classList.remove('on'); const s=video.srcObject; if(s) s.getTracks().forEach(t=>t.stop()); video.srcObject=null; return; }
   b.disabled=true;
   try{
     const stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:'user'}});
@@ -868,27 +871,39 @@ $('#bCam').addEventListener('click',async()=>{
       catch(e){ console.warn('GPU delegate failed, falling back to CPU',e); landmarker=await V.HandLandmarker.createFromOptions(fsr,opts('CPU')); }
     }
     handOn=true;
-  }catch(err){ console.warn('camera / hand tracking unavailable',err); b.classList.remove('act'); $('#cam').classList.remove('on'); try{ alert('手势初始化失败：'+(err&&err.message?err.message:err)); }catch(_){} }
+  }catch(err){ console.warn('camera / hand tracking unavailable',err); b.classList.remove('act'); $('#cam').classList.remove('on'); $('#hdbg').classList.remove('on'); try{ alert('手势初始化失败：'+(err&&err.message?err.message:err)); }catch(_){} }
   finally{ b.disabled=false; }
 });
 const D=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const dbg=$('#hdbg');
 function trackHand(){
-  if(!landmarker||video.readyState<2||video.currentTime===lastVT) return; lastVT=video.currentTime;
-  const r=landmarker.detectForVideo(video,performance.now()), L=r.landmarks&&r.landmarks[0];
+  if(!landmarker||video.readyState<2) return;
+  dbg.classList.add('on');
+  const now=performance.now();
+  if(video.currentTime===lastVT){ dbg.textContent='手势: 摄像头画面未更新'; return; }
+  lastVT=video.currentTime;
+  let r;
+  try{ r=landmarker.detectForVideo(video,now); }
+  catch(e){ dbg.textContent='手势: 检测异常 '+e.message; return; }
+  const L=r.landmarks&&r.landmarks[0];
   lmc.width=lmc.clientWidth*dpr; lmc.height=lmc.clientHeight*dpr; lg.clearRect(0,0,lmc.width,lmc.height);
-  if(!L){ palmX=null; return; }
+  if(!L){ palmX=null; dbg.textContent='手势: 未识别到手'; return; }
   lg.fillStyle='#ffe7b0'; for(const p of L){ lg.beginPath(); lg.arc(p.x*lmc.width,p.y*lmc.height,2.2*dpr,0,TAU); lg.fill(); }
   const wrist=L[0], size=D(wrist,L[9]);
-  const ext=[[8,6],[12,10],[16,14],[20,18]].filter(([t,p])=>D(L[t],wrist)>D(L[p],wrist)*1.12).length;
-  const pinch=D(L[4],L[8])<size*.35;
-  const k=pinch&&ext<=2?'pinch':ext>=4?'open':ext===0?'fist':'';
-  if(k===gest.k) gest.n++; else { gest.k=k; gest.n=0; }
-  if(gest.n===5){
-    if(k==='open'&&build>=1){ focus=null; toggleScatter(true); }
-    if(k==='fist'&&build>=1){ toggleScatter(false); }
-    if(k==='pinch'&&mixT>.5&&!pinchOn){ pinchOn=true; focus=nearestPhoto(); }
+  const ext=[[8,6],[12,10],[16,14],[20,18]].filter(([t,p])=>D(L[t],wrist)>D(L[p],wrist)*1.05).length;
+  const pinch=D(L[4],L[8])<size*.3;
+  let k='';
+  if(ext===0) k='fist';
+  else if(pinch&&ext<=2) k='pinch';
+  else if(ext>=3) k='open';
+  if(k===gest.k) gest.n++; else { gest.k=k; gest.n=0; gest.fired=false; }
+  dbg.textContent='手势: '+(k||'待识别')+' | 伸指 '+ext+(build<1?' | 等待生成':'');
+  if(gest.n>=4&&!gest.fired){
+    if(k==='open'&&build>=1){ focus=null; toggleScatter(true); gest.fired=true; }
+    if(k==='fist'&&build>=1){ toggleScatter(false); gest.fired=true; }
+    if(k==='pinch'&&mixT>.5&&!pinchOn){ pinchOn=true; focus=nearestPhoto(); gest.fired=true; }
   }
-  if(k!=='pinch'&&pinchOn&&gest.n===5){ pinchOn=false; if(k==='open') focus=null; }
+  if(k!=='pinch'&&pinchOn){ pinchOn=false; if(k==='open') focus=null; }
   // palm left/right spins the scene (mirrored view)
   const x=1-L[9].x; if(k==='open'){ angV+=(x-.5)*dt0()*6; }
 }
